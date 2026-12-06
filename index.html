@@ -1103,32 +1103,58 @@ $('scanATags').onclick = async () => {
 
 // ---------- Імпорт ----------
 async function importFiles(store,files){
-  const list=[...files].filter(f=>/\.(mp3|wav|ogg|m4a|aac)$/i.test(f.name)||f.type.startsWith('audio/'));
-  let n=0;
-  log(`📥 Імпорт ${store}: ${list.length} файлів`,'sys');
-  for(const f of list){
+  const list=[...files].filter(f=>/\.(mp3|wav|ogg|m4a|aac)$/i.test(f.name)||(f.type&&f.type.startsWith('audio/')));
+  const isSong=(store==='music'||store==='alarmsongs');
+  const full=list.length<=20;               // для малих порцій — повні теги, для великих — швидкий режим
+  let existing=new Set();
+  try{existing=new Set(await keys(store))}catch(e){}
+  let n=0,skip=0,err=0;
+  log(`📥 Імпорт ${store}: ${list.length} файлів`+(isSong&&!full?' (швидкий режим, назви потім через «Оновити назви»)':''),'sys');
+  for(let i=0;i<list.length;i++){
+    const f=list[i];
+    $('prog').textContent=`Імпорт ${i+1}/${list.length} · нових: ${n} · пропущено: ${skip}`+(err?` · помилок: ${err}`:'');
+    if(isSong&&existing.has(f.name)){skip++;continue}
     try{
       await tx(store,'readwrite',o=>o.put(f,f.name));
-      if(store === 'music' || store === 'alarmsongs') {
-        const meta = await extractMetadata(f);
-        await tx('meta','readwrite', o=>o.put(meta, f.name));
-        if(store === 'music') trackMeta[f.name] = meta;
-        else aMeta[f.name] = meta;
+      if(isSong){
+        const meta=full?await extractMetadata(f):{title:f.name.replace(/\.[^.]+$/,''),artist:'',dur:0};
+        await tx('meta','readwrite',o=>o.put(meta,f.name));
+        if(store==='music')trackMeta[f.name]=meta;else aMeta[f.name]=meta;
       }
-    }catch(e){$('prog').textContent='Помилка: '+f.name;log('⚠️ Помилка імпорту: '+f.name,'sys');break}
-    $('prog').textContent=`Імпорт ${++n}/${list.length}`;
+      n++;
+    }catch(e){
+      err++;
+      log('⚠️ Помилка імпорту: '+f.name+' ('+((e&&e.name)||e)+')','sys');
+      if(e&&e.name==='QuotaExceededError'){$('prog').textContent='Немає місця у сховищі!';break}
+    }
   }
-  $('prog').textContent=`Готово: ${n}`;
-  log(`📥 Імпорт ${store} завершено: ${n}`,'sys');
+  $('prog').textContent=`Готово: додано ${n}, пропущено (вже є) ${skip}`+(err?`, помилок ${err}`:'');
+  log(`📥 Імпорт ${store} завершено: додано ${n}, пропущено ${skip}, помилок ${err}`,'sys');
   await refresh();
 }
 
 $('impM').onclick=()=>$('fM').click();
 $('impS').onclick=()=>$('fS').click();
 $('impA').onclick=()=>$('fA').click();
-$('fM').onchange=e=>importFiles('music',e.target.files);
-$('fS').onchange=e=>importFiles('sig',e.target.files);
-$('fA').onchange=e=>importFiles('alarmsongs',e.target.files);
+function bindImport(inputId,store){
+  $(inputId).onchange=e=>{const fl=[...e.target.files];e.target.value='';importFiles(store,fl)};
+}
+bindImport('fM','music');
+bindImport('fS','sig');
+bindImport('fA','alarmsongs');
+
+// Кнопки «Папкою» (цілу папку одним вибором)
+[['impM','music','Музика'],['impA','alarmsongs','Пісні тривоги']].forEach(([btnId,store,label])=>{
+  const inp=document.createElement('input');
+  inp.type='file';inp.multiple=true;inp.hidden=true;
+  inp.setAttribute('webkitdirectory','');
+  inp.onchange=e=>{const fl=[...e.target.files];e.target.value='';importFiles(store,fl)};
+  document.body.appendChild(inp);
+  const b=document.createElement('button');
+  b.textContent='📁 Папкою: '+label;
+  b.onclick=()=>inp.click();
+  $(btnId).insertAdjacentElement('afterend',b);
+});
 
 const RX={alarm_r:/червон|red/i,alarm_y:/жовт|yellow/i,alarm:/тривог|alarm|alert|siren/i,clear:/відбій|відбой|vidbiy|clear/i,silence:/мовч|silen|minute|хвилин/i,evening:/22|вечір|вечер|evening|night|ніч/i};
 const MAPKEYS=['alarm_r','alarm_y','alarm','clear','silence','evening','ong_r','ong_y'];
