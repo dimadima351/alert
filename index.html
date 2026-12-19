@@ -143,7 +143,7 @@ input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:6
 
 <div class="card">
 <b>📢 Повторювальне оповіщення (реклама)</b>
-<div class="mut">Файл програється після кожних N пісень (рахуються пісні, що дограли до кінця — як звичайні, так і пісні тривоги). Якщо в кількох оповіщень збігається N — вони грають по порядку 1 → 2 → 3. Лічильник: <span id="songCnt">0</span> <button id="cntReset" style="padding:2px 8px;margin:0;font-size:12px">скинути</button></div>
+<div class="mut">Файл програється після кожних N пісень (рахуються пісні, що дограли до кінця — як звичайні, так і пісні тривоги). Якщо в кількох оповіщень збігається N — вони грають по порядку 1 → 2 → 3 → 4 → 5 → 6 → 7. Лічильник: <span id="songCnt">0</span> <button id="cntReset" style="padding:2px 8px;margin:0;font-size:12px">скинути</button></div>
 <div id="ads"></div>
 </div>
 
@@ -242,7 +242,7 @@ function isAlarmActive(){return lvl==='red'||lvl==='yellow'}
 const KEY={red:'alarm_r',yellow:'alarm_y',normal:'alarm'};
 const VL={alarm_r:'red',alarm_y:'yellow',alarm:'normal'};
 const SHOW={red:['red','🔴 ЧЕРВОНА ТРИВОГА'],yellow:['yellow','🟡 ЖОВТА ТРИВОГА'],normal:['orange','🟠 ПОВІТРЯНА ТРИВОГА']};
-const LBL={alarm_r:'Тривога червона',alarm_y:'Тривога жовта',alarm:'Тривога звичайна (без кольору)',clear:'Відбій',silence:'Хвилина мовчання',evening:'Вечірнє оповіщення 22:00',ong_r:'Триває тривога (червона)',ong_y:'Триває тривога (жовта)',ad1:'Оповіщення 1',ad2:'Оповіщення 2',ad3:'Оповіщення 3'};
+const LBL={alarm_r:'Тривога червона',alarm_y:'Тривога жовта',alarm:'Тривога звичайна (без кольору)',clear:'Відбій',silence:'Хвилина мовчання',evening:'Вечірнє оповіщення 22:00',ong_r:'Триває тривога (червона)',ong_y:'Триває тривога (жовта)',ad1:'Оповіщення 1',ad2:'Оповіщення 2',ad3:'Оповіщення 3',ad4:'Оповіщення 4',ad5:'Оповіщення 5',ad6:'Оповіщення 6',ad7:'Оповіщення 7'};
 
 const vol={m:LS.get('vm',80),s:LS.get('vs',100),sys:LS.get('sysvol',100)};
 
@@ -792,6 +792,8 @@ $('schedOn').onchange=e=>{
 
 // ---------- Реклама ----------
 const ADS=LS.get('ads',[{on:false,n:5,name:''},{on:false,n:10,name:''},{on:false,n:15,name:''}]);
+// доповнюємо до 7 оповіщень (збережені налаштування перших трьох не змінюються)
+while(ADS.length<7)ADS.push({on:false,n:5*(ADS.length+1),name:''});
 let songCnt=LS.get('songCnt',0);
 $('songCnt').textContent=songCnt;
 $('cntReset').onclick=()=>{songCnt=0;LS.set('songCnt',0);$('songCnt').textContent=0;log('Лічильник пісень скинуто','sys')};
@@ -841,7 +843,7 @@ function endBoost(){
   boost=false;applyVol();applySysVol();
 }
 let voiceIsTest=false;const testKeys=new Set();
-const ORDER=['silence','alarm_r','alarm_y','alarm','clear','ong_r','ong_y','evening','ad1','ad2','ad3'];
+const ORDER=['silence','alarm_r','alarm_y','alarm','clear','ong_r','ong_y','evening','ad1','ad2','ad3','ad4','ad5','ad6','ad7'];
 async function pump(){
   if(voice)return;
   if(btBlocked()){queue=[];return}
