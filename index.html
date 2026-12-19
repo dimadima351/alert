@@ -20,7 +20,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui,sans-seri
 .card{background:var(--card);border-radius:10px;padding:10px;margin:10px 0;text-align:left}
 .card.music{ background:#0f2c3f; border:2px solid #2a7da8; box-shadow:0 0 0 1px #2a7da8 inset; }
 .card.music b{color:#7fd0ff}
-button,select,input[type=password],input[type=number]{font:inherit;padding:10px;margin:4px 0;border-radius:8px;border:1px solid #444;background:#2a2a2a;color:var(--fg);max-width:100%}
+button,select,input[type=password],input[type=number],input[type=text]{font:inherit;padding:10px;margin:4px 0;border-radius:8px;border:1px solid #444;background:#2a2a2a;color:var(--fg);max-width:100%}
 button{cursor:pointer}
 input[type=range]{width:100%}
 input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:6px}
@@ -160,6 +160,19 @@ input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:6
 <input type="file" id="fM" accept="audio/*,.mp3" multiple hidden>
 <input type="file" id="fS" accept="audio/*,.mp3" multiple hidden>
 
+<div class="card" style="border:1px solid #29a9eb;">
+<label><input type="checkbox" id="tgOn"><b>✈️ Слати журнал у Telegram</b></label>
+<div class="mut">Кожен запис журналу надсилається в Telegram через воркер (пачками раз на кілька секунд). Без інтернету записи накопичуються й підуть, коли мережа з'явиться.</div>
+<div class="mut">URL воркера:</div>
+<input type="text" id="tgUrl" style="width:100%" placeholder="https://tg-log.xxx.workers.dev/">
+<div class="mut">SECRET (той самий, що у воркері):</div>
+<input type="password" id="tgSecret" style="width:100%" placeholder="SECRET">
+<div class="mut">Назва пристрою (буде в кожному повідомленні):</div>
+<input type="text" id="tgDev" style="width:100%" placeholder="Напр.: Кухня">
+<div><button id="tgTest">✈️ Тест Telegram</button></div>
+<div class="mut" id="tgStatus">Telegram: —</div>
+</div>
+
 <div class="card" id="logCard">
 <b>📋 Журнал подій</b>
 <div class="mut">Час і що грає / що перемкнулось</div>
@@ -188,6 +201,83 @@ const $=id=>document.getElementById(id);
 const LS={get:(k,d)=>{try{const v=localStorage.getItem(k);return v===null?d:JSON.parse(v)}catch(e){return d}},
           set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
+// ---------- TELEGRAM-ЖУРНАЛ ----------
+const tg={
+  on:LS.get('tgOn',true),
+  url:LS.get('tgUrl','https://tg-log.duzyak1232.workers.dev/'),
+  secret:LS.get('tgSecret',''),
+  dev:LS.get('tgDev','Пристрій')
+};
+const tgQ=[];            // черга рядків журналу на відправку
+const TGQ_MAX=300;       // максимум рядків у черзі (старі відкидаються)
+let tgBusy=false;
+function tgStatus(txt,ok){
+  const el=$('tgStatus');if(!el)return;
+  el.textContent='Telegram: '+txt;
+  el.style.color=ok===true?'var(--ok)':ok===false?'var(--bad)':'var(--mut)';
+}
+function tgPush(text){
+  if(!tg.on)return;
+  tgQ.push(String(text).slice(0,500));
+  while(tgQ.length>TGQ_MAX)tgQ.shift();
+}
+async function tgFlush(){
+  if(tgBusy||!tg.on||!tgQ.length||!navigator.onLine)return;
+  if(!tg.url){tgStatus('вкажіть URL воркера',false);return}
+  if(!tg.secret){tgStatus('вкажіть SECRET',false);return}
+  tgBusy=true;
+  try{
+    while(tgQ.length){
+      let n=0,len=0;
+      while(n<tgQ.length&&len+tgQ[n].length+1<3500){len+=tgQ[n].length+1;n++}
+      if(n===0)n=1;
+      const lines=tgQ.slice(0,n);
+      let r,to;
+      const opts={method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({secret:tg.secret,device:tg.dev||'Пристрій',lines})};
+      if(window.AbortController){
+        const ac=new AbortController();opts.signal=ac.signal;to=setTimeout(()=>ac.abort(),10000);
+      }
+      try{r=await fetch(tg.url,opts)}finally{if(to)clearTimeout(to)}
+      if(r.ok){
+        tgQ.splice(0,n);
+        tgStatus('надіслано · '+new Date().toLocaleTimeString('uk-UA'),true);
+      }else if(r.status>=400&&r.status<500&&r.status!==429){
+        tgQ.splice(0,n); // помилка налаштувань — пачку відкидаємо, щоб не зациклитись
+        tgStatus('помилка HTTP '+r.status+(r.status===403?' (перевірте SECRET)':''),false);
+        break;
+      }else{
+        tgStatus('помилка HTTP '+r.status+', спробую пізніше',false);
+        break;
+      }
+    }
+  }catch(e){
+    tgStatus('немає зв’язку, спробую пізніше',false);
+  }finally{tgBusy=false}
+}
+setInterval(tgFlush,5000);
+$('tgOn').checked=tg.on;
+$('tgUrl').value=tg.url;
+$('tgSecret').value=tg.secret;
+$('tgDev').value=tg.dev;
+$('tgOn').onchange=e=>{
+  tg.on=e.target.checked;LS.set('tgOn',tg.on);
+  if(!tg.on)tgQ.length=0;
+  tgStatus(tg.on?'увімкнено':'вимкнено');
+};
+$('tgUrl').onchange=e=>{tg.url=e.target.value.trim();LS.set('tgUrl',tg.url)};
+$('tgSecret').onchange=e=>{tg.secret=e.target.value.trim();LS.set('tgSecret',tg.secret)};
+$('tgDev').onchange=e=>{tg.dev=e.target.value.trim()||'Пристрій';LS.set('tgDev',tg.dev)};
+$('tgTest').onclick=()=>{
+  tg.url=$('tgUrl').value.trim();LS.set('tgUrl',tg.url);
+  tg.secret=$('tgSecret').value.trim();LS.set('tgSecret',tg.secret);
+  tg.dev=$('tgDev').value.trim()||'Пристрій';LS.set('tgDev',tg.dev);
+  if(!tg.on){tg.on=true;$('tgOn').checked=true;LS.set('tgOn',true)}
+  tgStatus('відправляю тест...');
+  log('✈️ Тест Telegram','sys');
+  tgFlush();
+};
+
 // ---------- ЖУРНАЛ ----------
 const LOG_MAX=200;
 function log(msg,type='sys'){
@@ -199,6 +289,7 @@ function log(msg,type='sys'){
   box.appendChild(line);
   while(box.children.length>LOG_MAX)box.removeChild(box.firstChild);
   box.scrollTop=box.scrollHeight;
+  tgPush(line.textContent);
 }
 $('logClear').onclick=()=>{$('logBox').innerHTML='';log('Журнал очищено','sys')};
 
